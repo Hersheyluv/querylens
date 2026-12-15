@@ -38,9 +38,10 @@ defensible performance numbers rather than a vague "it works" claim.
 - **Frontend:** Angular, TypeScript, RxJS
 - **Storage:** SQLite (persistent store + FTS5 baseline for comparison)
 
-## Architecture at a glance
+## Architecture
 
-See [docs/architecture.md](docs/architecture.md) for the full layered diagram. In short:
+See [docs/architecture.md](docs/architecture.md) for the full layered Mermaid diagram and
+end-to-end request data flow. In short:
 
 ```
 Angular UI --> Flask API layer --> Search Engine orchestration --> Algorithm modules --> SQLite
@@ -48,7 +49,10 @@ Angular UI --> Flask API layer --> Search Engine orchestration --> Algorithm mod
 
 Algorithm implementations (inverted index, BM25, Top-K heap, trie, fuzzy matching, incremental
 indexing) live in `backend/app/search/*` and are deliberately isolated from Flask route handlers
-in `backend/app/api/*` — see [docs/architecture.md](docs/architecture.md) for why.
+in `backend/app/api/*` — for testability (unit-test algorithms without HTTP) and reuse (the same
+code path is used by the benchmarking suite). See [docs/architecture.md](docs/architecture.md)
+for the full rationale, [docs/algorithms.md](docs/algorithms.md) for per-algorithm complexity
+analysis, and [docs/data-model.md](docs/data-model.md) for the SQLite schema.
 
 ## Documentation index
 

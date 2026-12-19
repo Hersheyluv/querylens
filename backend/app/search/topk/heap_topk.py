@@ -51,16 +51,20 @@ class HeapTopK:
         Complexity: O(log k) per call (heap push/pop), O(1) if the heap is
         full and the candidate doesn't beat the current minimum.
         """
-        raise NotImplementedError(
-            "Implemented in Phase 4 -- see docs/algorithms.md section 3."
-        )
+        entry = _HeapEntry(sort_key=(score, -doc_id), doc_id=doc_id, score=score)
+        if len(self._heap) < self._k:
+            heapq.heappush(self._heap, entry)
+        elif entry.sort_key > self._heap[0].sort_key:
+            heapq.heapreplace(self._heap, entry)
 
     def results(self) -> list[tuple[int, float]]:
         """Drain the heap into a descending-score list of (doc_id, score).
 
         Complexity: O(k log k) to pop and reverse the final k elements.
         """
-        raise NotImplementedError("Implemented in Phase 4.")
+        ordered = [heapq.heappop(self._heap) for _ in range(len(self._heap))]
+        ordered.reverse()
+        return [(entry.doc_id, entry.score) for entry in ordered]
 
     def __len__(self) -> int:
         return len(self._heap)

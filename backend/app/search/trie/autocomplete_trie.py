@@ -37,9 +37,11 @@ class AutocompleteTrie:
 
     def insert(self, term: str, frequency: int = 1) -> None:
         """Insert ``term`` (or update its frequency). Complexity: O(len(term))."""
-        raise NotImplementedError(
-            "Implemented in Phase 4 -- see docs/algorithms.md section 4."
-        )
+        node = self._root
+        for ch in term:
+            node = node.children.setdefault(ch, TrieNode())
+        node.is_end_of_word = True
+        node.frequency = frequency
 
     def delete(self, term: str) -> None:
         """Remove ``term`` from the trie.
@@ -48,7 +50,24 @@ class AutocompleteTrie:
         drops to zero (no documents contain it anymore). Complexity:
         O(len(term)); prunes now-empty internal nodes along the path.
         """
-        raise NotImplementedError("Implemented in Phase 4.")
+        path: list[tuple[TrieNode, str]] = []
+        node = self._root
+        for ch in term:
+            child = node.children.get(ch)
+            if child is None:
+                return
+            path.append((node, ch))
+            node = child
+        if not node.is_end_of_word:
+            return
+        node.is_end_of_word = False
+        node.frequency = 0
+        # Prune now-empty internal nodes along the path, walking back up.
+        for parent, ch in reversed(path):
+            child = parent.children[ch]
+            if child.children or child.is_end_of_word:
+                break
+            del parent.children[ch]
 
     def suggest(self, prefix: str, limit: int = 10) -> list[str]:
         """Return up to ``limit`` terms starting with ``prefix``, ranked by frequency.
@@ -58,8 +77,33 @@ class AutocompleteTrie:
         candidates are collected (not a full subtree walk) -- see
         docs/algorithms.md section 4.
         """
-        raise NotImplementedError("Implemented in Phase 4.")
+        if limit <= 0:
+            return []
+        node = self._root
+        for ch in prefix:
+            child = node.children.get(ch)
+            if child is None:
+                return []
+            node = child
+
+        matches: list[tuple[int, str]] = []
+
+        def _collect(current: TrieNode, path: str) -> None:
+            if current.is_end_of_word:
+                matches.append((current.frequency, path))
+            for ch, child in current.children.items():
+                _collect(child, path + ch)
+
+        _collect(node, prefix)
+        matches.sort(key=lambda item: (-item[0], item[1]))
+        return [term for _, term in matches[:limit]]
 
     def contains(self, term: str) -> bool:
         """Exact-match membership check. Complexity: O(len(term))."""
-        raise NotImplementedError("Implemented in Phase 4.")
+        node = self._root
+        for ch in term:
+            child = node.children.get(ch)
+            if child is None:
+                return False
+            node = child
+        return node.is_end_of_word

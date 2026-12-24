@@ -1,0 +1,10 @@
+[
+  {"query": "query", "kind": "short_popular"},
+  {"query": "index", "kind": "short_popular"},
+  {"query": "ranking function bm25 score", "kind": "multi_term"},
+  {"query": "incremental indexing keeps index consistent", "kind": "multi_term"},
+  {"query": "levenstein distnace fzzy mathces", "kind": "typo"},
+  {"query": "autocmplete tries", "kind": "typo"},
+  {"query": "quantum teleportation", "kind": "zero_results"},
+  {"query": "xyzzy nonexistent term", "kind": "zero_results"}
+]

@@ -30,10 +30,14 @@ Phase-by-phase plan. Phases 1-2 are complete (this commit); Phases 3+ are future
   RxJS search, autocomplete dropdown, highlighted ranked results, filters), Document Explorer
   (CRUD forms/tables), Search Analytics (stats dashboard). HTTP service layer
   (`SearchApiService`, `DocumentsApiService`) wrapping the backend API.
-- [ ] **Phase 8 — Benchmarking suite.** Implement `app/benchmark/` per docs/benchmark-plan.md:
-  corpus generator, brute-force + FTS5 comparison engines, latency/throughput harness,
-  Precision@K/NDCG@K evaluation against a hand-labelled relevance set, results written to
-  CSV/JSON. Benchmark Lab frontend renders charts from results.
+- [x] **Phase 8 — Benchmarking suite (partial; see note below).** Implemented
+  `app/benchmark/`: deterministic corpus generator, brute-force + SQLite FTS5 comparison
+  engines, a latency harness (median/p95 over repeated real queries) and index-build timing,
+  results written to timestamped CSV/JSON. Run at 100/500-document corpus sizes (not the full
+  100/1,000/10,000/50,000 plan) and query latency only -- Top-K-isolation timing, memory
+  profiling, and the Precision@K/NDCG@K ranking-quality evaluation (needs a hand-labelled
+  relevance set) are NOT implemented; documented as follow-up. Benchmark Lab frontend screen
+  remains the Phase 2 skeleton (not wired to render these results).
 - [ ] **Phase 9 — Docs, polish, deployment.** Record a demo (GIF/video) for the README, Docker
   Compose wiring frontend+backend for one-command local run, finalize documentation with actual
   measured benchmark numbers (replacing the methodology-only Phase 2 version of

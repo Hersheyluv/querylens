@@ -25,7 +25,8 @@ Phase-by-phase plan. Phases 1-2 are complete (this commit); Phases 3+ are future
   (`app/search/engine.py`) tying tokenizer -> inverted index -> fuzzy fallback -> BM25 -> heap
   Top-K -> snippet highlighting together; wire all routes in `app/api/routes.py` to real logic
   instead of stubs. Integration tests via Flask `test_client()`.
-- [ ] **Phase 7 — Angular frontend build-out.** Implement Search Workspace (debounced/cancelled
+- [x] **Phase 7 — Angular frontend build-out (functional; Analytics/Benchmark
+  screens remain Phase 2 skeletons).** Implement Search Workspace (debounced/cancelled
   RxJS search, autocomplete dropdown, highlighted ranked results, filters), Document Explorer
   (CRUD forms/tables), Search Analytics (stats dashboard). HTTP service layer
   (`SearchApiService`, `DocumentsApiService`) wrapping the backend API.

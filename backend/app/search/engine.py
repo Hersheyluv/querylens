@@ -9,6 +9,7 @@ algorithm logic themselves.
 """
 from __future__ import annotations
 
+import html
 import re
 import sqlite3
 import time
@@ -218,4 +219,9 @@ def _highlight_snippet(body: str, query_terms: list[str]) -> str:
     else:
         start = 0
     window = body[start : start + _SNIPPET_WINDOW]
-    return pattern.sub(lambda m: f"<mark>{m.group(0)}</mark>", window)
+    # Escape the document's own (untrusted, user-supplied) text *before*
+    # inserting literal <mark> tags, so the only HTML in the result is the
+    # highlighting markup this function adds -- never markup smuggled in
+    # via a document's title/body (stored-XSS prevention).
+    escaped_window = html.escape(window)
+    return pattern.sub(lambda m: f"<mark>{html.escape(m.group(0))}</mark>", escaped_window)

@@ -21,7 +21,7 @@ Phase-by-phase plan. Phases 1-2 are complete (this commit); Phases 3+ are future
   (on_document_created/updated/deleted), wire to trie sync, implement
   `InvertedIndex.rebuild_from_db()`. Tests verifying index state after a sequence of
   create/update/delete operations matches a from-scratch rebuild (consistency test).
-- [ ] **Phase 6 — Flask API wiring.** Introduce the `SearchEngine` orchestration facade
+- [x] **Phase 6 — Flask API wiring.** Introduce the `SearchEngine` orchestration facade
   (`app/search/engine.py`) tying tokenizer -> inverted index -> fuzzy fallback -> BM25 -> heap
   Top-K -> snippet highlighting together; wire all routes in `app/api/routes.py` to real logic
   instead of stubs. Integration tests via Flask `test_client()`.

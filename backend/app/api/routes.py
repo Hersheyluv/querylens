@@ -5,8 +5,8 @@ IMPORTANT: handlers in this module must stay "thin". They are responsible
 for:
   1. Parsing & validating HTTP request parameters.
   2. Calling into the search-engine orchestration layer
-     (``app.search`` / a future ``SearchEngine`` facade) or the DB access
-     layer (``app.db``).
+     (``app.search.engine.SearchEngine``) or the DB access layer
+     (``app.db``) for document CRUD.
   3. Serializing results back into JSON responses with correct status codes.
 
 They must NOT contain algorithm logic (tokenization, BM25 math, heap
@@ -18,14 +18,20 @@ deliberate architectural decision -- see docs/architecture.md section
     (app/benchmark) without duplicating logic or going through HTTP.
 
 Full endpoint contracts (request/response schemas, status codes) are
-documented in docs/api-design.md. Most handlers below are stubs for Phase 2
-(signatures + docstrings + TODOs); real logic lands in Phase 6.
+documented in docs/api-design.md.
 """
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
+
+from app import db as db_module
 
 api_bp = Blueprint("api", __name__)
+
+
+def _ql():
+    """The current app's QueryLens extension bundle (db/index/trie/engine)."""
+    return current_app.extensions["querylens"]
 
 
 @api_bp.get("/health")
@@ -49,27 +55,30 @@ def search():
         k (int, optional, default 10): number of results to return (Top-K).
         fuzzy (bool, optional, default true): whether fuzzy fallback may
             trigger for low-recall terms (see docs/algorithms.md).
+        category (str, optional): filter results to this category.
 
-    Response 200:
-        {
-          "query": str,
-          "results": [
-            {"doc_id": int, "score": float, "title": str, "snippet": str}
-          ],
-          "took_ms": float,
-          "total_candidates": int
-        }
-    Response 400: missing/invalid `q`.
-
-    TODO(Phase 6): validate params, delegate to a SearchEngine orchestration
-    object (tokenize -> inverted index lookup -> BM25 score -> heap Top-K ->
-    optional fuzzy fallback -> highlight/snippet) living in app/search/.
+    Response 200: see docs/api-design.md "GET /api/search".
+    Response 400: missing/invalid `q` or out-of-range `k`.
     """
     query_text = request.args.get("q", "", type=str)
     if not query_text.strip():
         return jsonify({"error": "query parameter 'q' is required"}), 400
-    # TODO(Phase 6): wire to SearchEngine facade.
-    return jsonify({"query": query_text, "results": [], "took_ms": 0.0, "total_candidates": 0}), 200
+
+    k_raw = request.args.get("k", "10", type=str)
+    try:
+        k = int(k_raw)
+    except (TypeError, ValueError):
+        return jsonify({"error": "query parameter 'k' must be an integer"}), 400
+    if not 1 <= k <= 100:
+        return jsonify({"error": "query parameter 'k' must be between 1 and 100"}), 400
+
+    fuzzy_raw = request.args.get("fuzzy", "true", type=str).lower()
+    fuzzy = fuzzy_raw not in ("false", "0", "no")
+    category = request.args.get("category", None, type=str) or None
+
+    engine = _ql()["search_engine"]
+    result = engine.search(query_text, k=k, fuzzy=fuzzy, category=category)
+    return jsonify(result), 200
 
 
 @api_bp.get("/suggest")
@@ -82,25 +91,71 @@ def suggest():
 
     Response 200: {"prefix": str, "suggestions": [str, ...]}
     Response 400: missing `prefix`.
-
-    TODO(Phase 4): delegate to AutocompleteTrie.suggest(prefix, limit).
     """
     prefix = request.args.get("prefix", "", type=str)
     if not prefix:
         return jsonify({"error": "query parameter 'prefix' is required"}), 400
-    return jsonify({"prefix": prefix, "suggestions": []}), 200
+
+    limit_raw = request.args.get("limit", "10", type=str)
+    try:
+        limit = int(limit_raw)
+    except (TypeError, ValueError):
+        return jsonify({"error": "query parameter 'limit' must be an integer"}), 400
+    if limit < 1:
+        return jsonify({"error": "query parameter 'limit' must be positive"}), 400
+
+    engine = _ql()["search_engine"]
+    suggestions = engine.suggest(prefix, limit=limit)
+    return jsonify({"prefix": prefix, "suggestions": suggestions}), 200
 
 
 @api_bp.get("/documents")
 def list_documents():
     """List documents (paginated).
 
-    Query params: page (int, default 1), page_size (int, default 20)
+    Query params: page (int, default 1), page_size (int, default 20, max 100),
+        category (str, optional filter)
     Response 200: {"documents": [...], "page": int, "page_size": int, "total": int}
-
-    TODO(Phase 5/6): delegate to app.db document repository.
     """
-    return jsonify({"documents": [], "page": 1, "page_size": 20, "total": 0}), 200
+    conn = _ql()["db"]
+
+    try:
+        page = int(request.args.get("page", "1"))
+        page_size = int(request.args.get("page_size", "20"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "'page' and 'page_size' must be integers"}), 400
+    if page < 1 or page_size < 1:
+        return jsonify({"error": "'page' and 'page_size' must be positive"}), 400
+    page_size = min(page_size, 100)
+
+    category = request.args.get("category", None, type=str) or None
+
+    where_clause = ""
+    params: list = []
+    if category:
+        where_clause = "WHERE categories.name = ?"
+        params.append(category)
+
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM documents LEFT JOIN categories "
+        f"ON documents.category_id = categories.category_id {where_clause}",
+        params,
+    ).fetchone()[0]
+
+    offset = (page - 1) * page_size
+    rows = conn.execute(
+        f"SELECT documents.doc_id, documents.title, categories.name, documents.created_at "
+        f"FROM documents LEFT JOIN categories "
+        f"ON documents.category_id = categories.category_id {where_clause} "
+        f"ORDER BY documents.doc_id LIMIT ? OFFSET ?",
+        params + [page_size, offset],
+    ).fetchall()
+
+    documents = [
+        {"doc_id": doc_id, "title": title, "category": cat_name, "created_at": created_at}
+        for doc_id, title, cat_name, created_at in rows
+    ]
+    return jsonify({"documents": documents, "page": page, "page_size": page_size, "total": total}), 200
 
 
 @api_bp.post("/documents")
@@ -110,14 +165,24 @@ def create_document():
     Request JSON: {"title": str, "body": str, "category": str (optional)}
     Response 201: {"doc_id": int}
     Response 400: validation error (missing title/body).
-
-    TODO(Phase 5): persist via app.db, then call
-    IncrementalIndexer.on_document_created(doc_id, tokens).
     """
     payload = request.get_json(silent=True) or {}
-    if not payload.get("title") or not payload.get("body"):
+    title, body = payload.get("title"), payload.get("body")
+    if not title or not body:
         return jsonify({"error": "'title' and 'body' are required"}), 400
-    return jsonify({"doc_id": None}), 201
+
+    conn = _ql()["db"]
+    category_id = db_module.get_or_create_category_id(conn, payload.get("category"))
+
+    with conn:
+        cur = conn.execute(
+            "INSERT INTO documents (title, body, category_id) VALUES (?, ?, ?)",
+            (title, body, category_id),
+        )
+        doc_id = cur.lastrowid
+
+    _ql()["incremental_indexer"].on_document_created(doc_id, body)
+    return jsonify({"doc_id": doc_id}), 201
 
 
 @api_bp.put("/documents/<int:doc_id>")
@@ -127,12 +192,30 @@ def update_document(doc_id: int):
     Request JSON: {"title": str, "body": str, "category": str (optional)}
     Response 200: {"doc_id": int}
     Response 404: document not found.
-
-    TODO(Phase 5): IncrementalIndexer.on_document_updated(doc_id, ...).
+    Response 400: missing title/body.
     """
     payload = request.get_json(silent=True) or {}
-    if not payload.get("title") or not payload.get("body"):
+    title, body = payload.get("title"), payload.get("body")
+    if not title or not body:
         return jsonify({"error": "'title' and 'body' are required"}), 400
+
+    conn = _ql()["db"]
+    existing = conn.execute(
+        "SELECT body FROM documents WHERE doc_id = ?", (doc_id,)
+    ).fetchone()
+    if existing is None:
+        return jsonify({"error": "document not found"}), 404
+    old_body = existing[0]
+
+    category_id = db_module.get_or_create_category_id(conn, payload.get("category"))
+    with conn:
+        conn.execute(
+            "UPDATE documents SET title = ?, body = ?, category_id = ?, "
+            "updated_at = datetime('now') WHERE doc_id = ?",
+            (title, body, category_id, doc_id),
+        )
+
+    _ql()["incremental_indexer"].on_document_updated(doc_id, old_body, body)
     return jsonify({"doc_id": doc_id}), 200
 
 
@@ -142,9 +225,24 @@ def delete_document(doc_id: int):
 
     Response 204: deleted.
     Response 404: not found.
-
-    TODO(Phase 5): IncrementalIndexer.on_document_deleted(doc_id).
     """
+    conn = _ql()["db"]
+    existing = conn.execute(
+        "SELECT body FROM documents WHERE doc_id = ?", (doc_id,)
+    ).fetchone()
+    if existing is None:
+        return jsonify({"error": "document not found"}), 404
+    body = existing[0]
+
+    # De-index *before* deleting the `documents` row: the schema's
+    # ON DELETE CASCADE wipes doc_stats/postings for this doc_id as soon as
+    # the parent row is gone, which would make IncrementalIndexer's
+    # document_frequency bookkeeping (and the trie sync depending on it)
+    # a no-op if run afterwards.
+    _ql()["incremental_indexer"].on_document_deleted(doc_id, body)
+    with conn:
+        conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
+
     return "", 204
 
 
@@ -153,12 +251,9 @@ def rebuild_index():
     """Full index rebuild from the documents table (recovery path).
 
     Response 200: {"documents_indexed": int, "took_ms": float}
-
-    TODO(Phase 5): InvertedIndex.rebuild_from_db() -- see docs/algorithms.md
-    "Incremental indexing" section for when this is needed vs. incremental
-    updates.
     """
-    return jsonify({"documents_indexed": 0, "took_ms": 0.0}), 200
+    result = _ql()["search_engine"].rebuild_index()
+    return jsonify(result), 200
 
 
 @api_bp.get("/stats")
@@ -170,15 +265,7 @@ def stats():
           "document_count": int,
           "vocabulary_size": int,
           "avg_document_length": float,
-          "index_size_bytes": int (optional)
+          "index_size_bytes": int
         }
-
-    TODO(Phase 7): read live stats from app.db / InvertedIndex.
     """
-    return jsonify(
-        {
-            "document_count": 0,
-            "vocabulary_size": 0,
-            "avg_document_length": 0.0,
-        }
-    ), 200
+    return jsonify(_ql()["search_engine"].stats()), 200

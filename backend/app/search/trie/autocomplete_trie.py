@@ -98,6 +98,16 @@ class AutocompleteTrie:
         matches.sort(key=lambda item: (-item[0], item[1]))
         return [term for _, term in matches[:limit]]
 
+    def clear(self) -> None:
+        """Drop every entry, resetting the trie to empty.
+
+        Used when rebuilding the trie in place from the vocabulary table
+        (``InvertedIndex.rebuild_from_db()`` recovery path) so other
+        holders of this same ``AutocompleteTrie`` instance observe the
+        rebuilt contents without needing to be handed a new object.
+        """
+        self._root = TrieNode()
+
     def contains(self, term: str) -> bool:
         """Exact-match membership check. Complexity: O(len(term))."""
         node = self._root

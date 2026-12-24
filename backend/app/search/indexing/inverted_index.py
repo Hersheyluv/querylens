@@ -327,8 +327,39 @@ class InvertedIndex:
     def rebuild_from_db(self) -> int:
         """Full rebuild of postings/vocabulary from the ``documents`` table.
 
-        Recovery path -- see docs/algorithms.md section 6. Returns the
-        number of documents (re)indexed. Complexity: O(corpus size);
-        intentionally not used on the per-document hot path.
+        Recovery path -- see docs/algorithms.md section 6: truncates
+        ``postings``/``terms``/``doc_stats``/``corpus_stats`` (and the
+        in-memory term_id cache), then re-indexes every row currently in
+        ``documents`` from scratch via the same ``add_document`` path used
+        on the create hot path. Returns the number of documents (re)indexed.
+
+        Note: this only rebuilds the SQLite-backed structures; the
+        in-memory ``AutocompleteTrie`` is not owned by this class and must
+        be rebuilt separately by the caller (e.g. ``SearchEngine``) from
+        the resulting ``terms`` table -- see ``vocabulary()``.
+
+        Complexity: O(corpus size); intentionally not used on the
+        per-document hot path.
         """
-        raise NotImplementedError("Implemented in Phase 5.")
+        with self._db:
+            self._db.execute("DELETE FROM postings")
+            self._db.execute("DELETE FROM terms")
+            self._db.execute("DELETE FROM doc_stats")
+            self._db.execute(
+                "UPDATE corpus_stats SET document_count = 0, total_token_count = 0 WHERE id = 1"
+            )
+        self._term_id_cache.clear()
+
+        rows = self._db.execute("SELECT doc_id, body FROM documents").fetchall()
+        for doc_id, body in rows:
+            self.add_document(doc_id, body)
+        return len(rows)
+
+    def vocabulary(self) -> list[tuple[str, int]]:
+        """Every ``(term, document_frequency)`` pair currently in the
+        vocabulary -- used to rebuild the in-memory ``AutocompleteTrie``
+        (on process start or after ``rebuild_from_db``) and as the
+        candidate pool for fuzzy matching.
+        """
+        rows = self._db.execute("SELECT term, document_frequency FROM terms").fetchall()
+        return [(term, df) for term, df in rows]

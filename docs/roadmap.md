@@ -17,7 +17,7 @@ Phase-by-phase plan. Phases 1-2 are complete (this commit); Phases 3+ are future
   tests), `AutocompleteTrie` (insert/delete/suggest), banded `levenshtein_distance` +
   `find_fuzzy_matches` + the fuzzy-triggering policy. Unit tests including adversarial cases
   (empty prefix, no matches, ties).
-- [ ] **Phase 5 — Incremental indexing.** Implement `IncrementalIndexer`
+- [x] **Phase 5 — Incremental indexing.** Implement `IncrementalIndexer`
   (on_document_created/updated/deleted), wire to trie sync, implement
   `InvertedIndex.rebuild_from_db()`. Tests verifying index state after a sequence of
   create/update/delete operations matches a from-scratch rebuild (consistency test).
